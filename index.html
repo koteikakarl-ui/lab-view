@@ -32,10 +32,30 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
  const provide=e=>{if(e.data?.ask===session && e.ports[0])e.ports[0].postMessage({secret})};
  sw.addEventListener('message',provide);
  const ch=new MessageChannel();
- const ready=new Promise((ok,no)=>{ch.port1.onmessage=e=>e.data==='ok'?ok():no(Error('key'));setTimeout(()=>no(Error('timeout')),25000)});
- sw.controller.postMessage({session,secret},[ch.port2]);await ready;
+ const ready=new Promise((ok,no)=>{ch.port1.onmessage=e=>e.data==='ok'?ok('legacy'):e.data?.version?ok(e.data.version):no(Error('key'));setTimeout(()=>no(Error('timeout')),25000)});
+ sw.controller.postMessage({session,secret,versioned:true},[ch.port2]);const readyVersion=await ready;
  frame.onload=()=>{try{const u=new URL(frame.contentWindow.location.href);back.hidden=(u.pathname===new URL(home).pathname);if(u.href==='about:blank')return;frame.hidden=false;document.getElementById('status').hidden=true}catch{back.hidden=false}};
  back.onclick=()=>{frame.contentWindow.location.replace(home)};
+ // Check for new publications only while the catalogue is visible.
+ let checking=false,last=0;
+ async function checkForUpdates(){
+   if(checking || document.hidden || !back.hidden || frame.hidden || Date.now()-last<30000)return;
+   last=Date.now();checking=true;
+   try {
+     const res=await fetch('./catalog.bin?t='+Date.now(),{cache:'no-store',credentials:'omit'});
+     if(!res.ok)return;
+     const digest=await crypto.subtle.digest('SHA-256',await res.arrayBuffer());
+     const current=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+     if(current!==version && back.hidden && !document.hidden){
+       const update=new MessageChannel();
+       update.port1.onmessage=e=>{if(e.data?.version && back.hidden){version=e.data.version;frame.contentWindow.location.replace(home)}};
+       sw.controller.postMessage({session,secret,versioned:true},[update.port2]);
+     }
+   }catch{}finally{checking=false}
+ }
+ let version=readyVersion;
+ document.addEventListener('visibilitychange',checkForUpdates);
+ setInterval(checkForUpdates,120000);
  frame.src=home;
  }catch(e){message.textContent=e.message==='key'?'Проверьте, что ссылка скопирована целиком, и обновите страницу.':'Не удалось загрузить галерею. Проверьте подключение и откройте ссылку в обычной вкладке браузера.'}
 })();
