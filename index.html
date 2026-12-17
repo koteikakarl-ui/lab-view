@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<title>HTML-лаборатория</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#222;font:16px/1.5 system-ui,sans-serif}
+#status{max-width:510px;margin:32vh auto 0;padding:24px}h1{font-size:clamp(28px,5vw,44px);line-height:1.1;letter-spacing:-.04em}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;background:white}
+#back{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:14px;z-index:2;background:#fff;color:#222;font:500 14px system-ui;padding:10px 14px;border:1px solid #bbb;cursor:pointer;box-shadow:0 2px 10px #0001}
+#back:hover{background:#eee}button:focus-visible{outline:2px solid #5942aa}
+</style></head>
+<body><main id="status"><h1>HTML-лаборатория</h1><p id="message" role="status">Загружаем галерею…</p></main>
+<iframe hidden title="Интерактивные работы" allow="fullscreen; clipboard-write; autoplay; accelerometer; gyroscope" id="gallery"></iframe>
+<button hidden id="back">К работам</button>
+<script>
+(async()=>{
+ const frame=document.getElementById('gallery'), back=document.getElementById('back'), message=document.getElementById('message');
+ window.addEventListener("hashchange",()=>location.reload());
+ const code=location.hash.slice(1);
+ if(!/^[A-Za-z0-9_-]{43}$/.test(code)){message.textContent='Откройте полную ссылку, которую вам прислали. Она включает часть после знака #.';return}
+ try{
+ const raw=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),c=>c.charCodeAt(0));
+ const secret=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['decrypt']);
+ const session=crypto.randomUUID();
+ const home=new URL('view/'+session+'/index.html',location.href).href;
+ const sw=navigator.serviceWorker;
+ if(!sw || !window.DecompressionStream){message.textContent='Откройте ссылку в актуальной версии Chrome, Edge или Safari вне встроенного браузера.';return}
+ const reg=await sw.register('./sw.js',{scope:'./',updateViaCache:'none'});
+ await sw.ready;
+ if(!sw.controller) await new Promise((ok,no)=>{sw.addEventListener('controllerchange',ok,{once:true});setTimeout(()=>no(Error('control')),12000)});
+ const provide=e=>{if(e.data?.ask===session && e.ports[0])e.ports[0].postMessage({secret})};
+ sw.addEventListener('message',provide);
+ const ch=new MessageChannel();
+ const ready=new Promise((ok,no)=>{ch.port1.onmessage=e=>e.data==='ok'?ok():no(Error('key'));setTimeout(()=>no(Error('timeout')),25000)});
+ sw.controller.postMessage({session,secret},[ch.port2]);await ready;
+ frame.onload=()=>{try{const u=new URL(frame.contentWindow.location.href);back.hidden=(u.pathname===new URL(home).pathname);if(u.href==='about:blank')return;frame.hidden=false;document.getElementById('status').hidden=true}catch{back.hidden=false}};
+ back.onclick=()=>{frame.contentWindow.location.replace(home)};
+ frame.src=home;
+ }catch(e){message.textContent=e.message==='key'?'Проверьте, что ссылка скопирована целиком, и обновите страницу.':'Не удалось загрузить галерею. Проверьте подключение и откройте ссылку в обычной вкладке браузера.'}
+})();
+</script></body></html>
